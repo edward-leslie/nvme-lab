@@ -1,0 +1,28 @@
+#cloud-config
+
+# First-boot provisioning for the nvme-lab guest (cloud-init NoCloud datasource).
+# fetch.sh substitutes the real public key for __LAB_SSH_PUBKEY__ when it builds
+# the seed image.
+
+# Authorise our dedicated lab key for the cloud image's default 'ubuntu' user, so
+# the host can ssh/rsync in over the forwarded port.
+ssh_authorized_keys:
+  - __LAB_SSH_PUBKEY__
+
+write_files:
+  # A GRUB drop-in adding the guest kernel cmdline we need. Ubuntu's grub-mkconfig
+  # sources /etc/default/grub.d/*.cfg, so this appends to whatever is already set.
+  - path: /etc/default/grub.d/99-nvme-lab.cfg
+    content: |
+      # intel_iommu=on: let the guest use the virtual IOMMU — required for full
+      #   VFIO (VFIO_IOMMU_MAP_DMA) and MSI-X on the NVMe device.
+      # hugepages: reserve 512 x 2 MiB = 1 GiB up front for the driver's DMA
+      #   buffers (pinned, contiguous).
+      GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:-} intel_iommu=on default_hugepagesz=2M hugepagesz=2M hugepages=512"
+
+runcmd:
+  # Regenerate the GRUB config so the drop-in takes effect on the next boot.
+  - update-grub
+  # Reboot once to activate the new cmdline (IOMMU + hugepages). Guarded so it only
+  # fires when the running kernel doesn't already have it, avoiding any boot loop.
+  - bash -c 'grep -q intel_iommu=on /proc/cmdline || reboot'

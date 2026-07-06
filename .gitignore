@@ -1,0 +1,11 @@
+**/.claude
+**/CLAUDE.md
+
+# Meson build output — all artifacts live here; `rm -rf build` to clean.
+/build*/
+
+# clangd index cache
+/.cache/
+
+# Guest images, backing files, SSH key, and cloud-init seed (large and/or secret).
+/guest/images/
