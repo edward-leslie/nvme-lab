@@ -1,6 +1,6 @@
 # `nvme-lab`
 
-An exploration in using VFIO to write applications that exploit NVMe devices in user-space.
+Laboratory for learning how to interact with hardware on Linux, using VFIO and NVMe.
 
 The driver targets an NVMe controller emulated by QEMU and runs inside a Linux guest
 (bound to `vfio-pci`, with a virtual IOMMU and hugepages). Developed on Linux, built
