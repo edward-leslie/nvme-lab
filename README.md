@@ -6,6 +6,23 @@ The driver targets an NVMe controller emulated by QEMU and runs inside a Linux g
 (bound to `vfio-pci`, with a virtual IOMMU and hugepages). Developed on Linux, built
 with Meson.
 
+## Roadmap
+
+The target is a small command-line tool that writes a record — a string, a timestamp,
+and a checksum — into a page of the device, then reads it back and verifies it *across a
+guest shutdown and restart*. That proves the whole stack end to end: durable data
+through a driver we wrote, surviving power-off to power-on.
+
+Milestones toward it:
+
+- [x] **VFIO + registers** — claim the device, map BAR0, decode `CAP`/`VS`.
+- [ ] **Admin queue** — DMA-map memory, initialize the controller, run `IDENTIFY`.
+- [ ] **I/O queues** — create an I/O submission/completion queue pair.
+- [ ] **Read & write** — move a block to and from a namespace LBA.
+- [ ] **Durability** — `Flush`/`FUA`, and confirm a write survives a restart.
+- [ ] **The tool** — `nvme-lab write <page> <text>` / `read <page>`, wrapping the
+  string in a timestamp + checksum record so its integrity is verifiable.
+
 ## Prerequisites
 
 A **C++23** compiler (any recent GCC or Clang), plus:
