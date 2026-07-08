@@ -1,4 +1,6 @@
 #include "controller_registers.h"
+#include "dma_buffer.h"
+#include "iova.h"
 #include "syscall_error.h"
 #include "unique_fd.h"
 #include "unique_mmap.h"
@@ -12,6 +14,7 @@
 #include <linux/vfio.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 using namespace nvmelab;
 
@@ -211,6 +214,18 @@ int main() {
     "minimum_memory_page_size={}B maximum_memory_page_size={}B",
     cap.minimum_memory_page_size(), cap.maximum_memory_page_size()
   );
+  std::println();
+
+  auto iova_alloc = iova_allocator{};
+  auto admin_queue_dma_buffer_result = make_dma_buffer(
+    vfio_container.get(), iova_alloc, 4096 * 2
+  );
+  if (admin_queue_dma_buffer_result.has_value()) {
+    std::println("mapped dma buffer!");
+  } else {
+    std::println(stderr, "{}", message(admin_queue_dma_buffer_result.error()));
+    std::exit(1);
+  }
 
   return 0;
 }

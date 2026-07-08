@@ -34,6 +34,16 @@ private:
   std::size_t len_ = 0;
 };
 
+inline auto make_mmap(void* addr, std::size_t len, int prot, int flags, int fd, off_t offset)
+  -> std::expected<unique_mmap, syscall_error>
+{
+  auto* ptr = ::mmap(addr, len, prot, flags, fd, offset);
+  if (ptr == MAP_FAILED) {
+    return std::unexpected(syscall_error{errno});
+  }
+  return unique_mmap{ptr, len};
+}
+
 inline unique_mmap::unique_mmap(unique_mmap&& other) noexcept :
   addr_(std::exchange(other.addr_, nullptr)),
   len_(std::exchange(other.len_, 0))
@@ -43,16 +53,6 @@ inline auto unique_mmap::operator=(unique_mmap&& other) noexcept -> unique_mmap&
   std::swap(addr_, other.addr_);
   std::swap(len_, other.len_);
   return *this;
-}
-
-inline auto make_mmap(void* addr, std::size_t len, int prot, int flags, int fd, off_t offset)
-  -> std::expected<unique_mmap, syscall_error>
-{
-  auto* ptr = ::mmap(addr, len, prot, flags, fd, offset);
-  if (ptr == MAP_FAILED) {
-    return std::unexpected(syscall_error{errno});
-  }
-  return unique_mmap{ptr, len};
 }
 
 }
