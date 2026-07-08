@@ -1,13 +1,12 @@
 #include "controller_registers.h"
+#include "syscall_error.h"
 #include "unique_fd.h"
 #include "unique_mmap.h"
 
 #include <cerrno>
-#include <cstring>
 #include <expected>
 #include <format>
 #include <print>
-#include <string>
 
 #include <fcntl.h>
 #include <linux/vfio.h>
@@ -25,114 +24,94 @@ constexpr int VFIO_MODEL{VFIO_TYPE1_IOMMU};
 // Need to figure out how to derive this.
 constexpr char const* NVME_DEVICE_PCI_ADDR{"0000:01:00.0"};
 
-using error_message_t = std::string;
-
-auto get_vfio_container() -> std::expected<unique_fd, error_message_t>  {
+auto get_vfio_container() -> std::expected<unique_fd, failure> {
   static constexpr char const* VFIO_CONTAINER_PATH{"/dev/vfio/vfio"};
 
   auto fd = unique_fd(::open(VFIO_CONTAINER_PATH, O_RDWR));
   if (fd.get() < 0) {
-    return std::unexpected(std::format(
-      "get_vfio_container - open({}) failed; {}", VFIO_CONTAINER_PATH, std::strerror(errno)
-    ));
+    return std::unexpected(failure{std::format("open({})", VFIO_CONTAINER_PATH), syscall_error{errno}});
   }
 
   auto get_api_version = ::ioctl(fd.get(), VFIO_GET_API_VERSION);
   if (get_api_version != VFIO_API_VERSION) {
-    return std::unexpected("get_vfio_container - get_api_version != VFIO_API_VERSION");
+    return std::unexpected(failure{"VFIO_GET_API_VERSION", logical_error{"unexpected API version"}});
   }
 
   auto check_extension = ::ioctl(fd.get(), VFIO_CHECK_EXTENSION, VFIO_TYPE1_IOMMU);
   if (check_extension < 1) {
-    return std::unexpected("get_vfio_container - check_extension(VFIO_TYPE1_IOMMU) is 0");
+    return std::unexpected(failure{"VFIO_CHECK_EXTENSION", logical_error{"VFIO_TYPE1_IOMMU unsupported"}});
   }
 
   return fd;
 }
 
-auto get_vfio_group(char const* path) -> std::expected<unique_fd, error_message_t> {
+auto get_vfio_group(char const* path) -> std::expected<unique_fd, failure> {
   auto fd = unique_fd(::open(path, O_RDWR));
   if (fd.get() < 0) {
-    return std::unexpected(std::format(
-      "get_vfio_group - open({}) failed; {}", path, std::strerror(errno)
-    ));
+    return std::unexpected(failure{std::format("open({})", path), syscall_error{errno}});
   }
 
   ::vfio_group_status vfio_group_status{};
   vfio_group_status.argsz = sizeof(vfio_group_status);
   auto get_group_status = ::ioctl(fd.get(), VFIO_GROUP_GET_STATUS, &vfio_group_status);
   if (get_group_status != 0) {
-    return std::unexpected(std::format(
-      "get_vfio_group - get_group_status failed for {}; {}", path, std::strerror(errno)
-    ));
+    return std::unexpected(failure{std::format("VFIO_GROUP_GET_STATUS({})", path), syscall_error{errno}});
   }
 
   auto viable = vfio_group_status.flags & VFIO_GROUP_FLAGS_VIABLE;
   if (!viable) {
-    return std::unexpected(std::format(
-      "get_vfio_group - VFIO_GROUP_GET_STATUS not viable for {}", path
-    ));
+    return std::unexpected(failure{std::format("group {}", path), logical_error{"not viable"}});
   }
 
   return fd;
 }
 
-auto set_vfio_group_container(unique_fd const& vfio_group, unique_fd const& vfio_container) -> std::expected<void, error_message_t> {
+auto set_vfio_group_container(unique_fd const& vfio_group, unique_fd const& vfio_container) -> std::expected<void, failure> {
   // Must be passed as a pointer to the integer.
   auto vfio_container_fd = vfio_container.get();
   auto set_group_result = ::ioctl(vfio_group.get(), VFIO_GROUP_SET_CONTAINER, &vfio_container_fd);
   if (set_group_result != 0) {
-    return std::unexpected(std::format(
-      "set_vfio_group_container - VFIO_GROUP_SET_CONTAINER failed; {}", std::strerror(errno)
-    ));
+    return std::unexpected(failure{"VFIO_GROUP_SET_CONTAINER", syscall_error{errno}});
   }
 
   return {};
 }
 
-auto select_iommu_model(unique_fd const& vfio_container, int model) -> std::expected<void, error_message_t> {
+auto select_iommu_model(unique_fd const& vfio_container, int model) -> std::expected<void, failure> {
   // This must be done after we have set the container to a group. The kernel needs to know which hardware backs
   // the container, which it learns from the group.
   auto set_iommu_result = ::ioctl(vfio_container.get(), VFIO_SET_IOMMU, model);
   if (set_iommu_result != 0) {
-    return std::unexpected(std::format(
-      "select_iommu_model - VFIO_SET_IOMMU failed; {}", std::strerror(errno)
-    ));
+    return std::unexpected(failure{"VFIO_SET_IOMMU", syscall_error{errno}});
   }
 
   return {};
 }
 
-auto get_device_fd(unique_fd const& group, char const* pci_addr) -> std::expected<unique_fd, error_message_t> {
+auto get_device_fd(unique_fd const& group, char const* pci_addr) -> std::expected<unique_fd, failure> {
   auto fd = unique_fd(::ioctl(group.get(), VFIO_GROUP_GET_DEVICE_FD, pci_addr));
   if (fd.get() < 0) {
-    return std::unexpected(std::format(
-      "get_device_fd - VFIO_GROUP_GET_DEVICE_FD failed; {}", std::strerror(errno)
-    ));
+    return std::unexpected(failure{"VFIO_GROUP_GET_DEVICE_FD", syscall_error{errno}});
   }
 
   return fd;
 }
 
-auto map_device_bar0(unique_fd const& device) -> std::expected<unique_mmap, error_message_t> {
+auto map_device_bar0(unique_fd const& device) -> std::expected<unique_mmap, failure> {
   ::vfio_region_info vfio_region_info{};
   vfio_region_info.argsz = sizeof(vfio_region_info);
   vfio_region_info.index = VFIO_PCI_BAR0_REGION_INDEX;
 
   auto get_device_region_info_result = ::ioctl(device.get(), VFIO_DEVICE_GET_REGION_INFO, &vfio_region_info);
   if (get_device_region_info_result < 0) {
-    return std::unexpected(std::format(
-      "map_device_bar0 - VFIO_DEVICE_GET_REGION_INFO failed; {}", std::strerror(errno)
-    ));
+    return std::unexpected(failure{"VFIO_DEVICE_GET_REGION_INFO", syscall_error{errno}});
   }
 
   if (!(vfio_region_info.flags & VFIO_REGION_INFO_FLAG_MMAP)) {
-    return std::unexpected(std::format(
-      "map_device_bar0 - VFIO_DEVICE_GET_REGION_INFO not mmapable"
-    ));
+    return std::unexpected(failure{"BAR0 region", logical_error{"not mmappable"}});
   }
 
-  auto* ptr = ::mmap(
+  auto mapping = make_mmap(
     nullptr,
     vfio_region_info.size,
     PROT_READ | PROT_WRITE,
@@ -140,13 +119,11 @@ auto map_device_bar0(unique_fd const& device) -> std::expected<unique_mmap, erro
     device.get(),
     vfio_region_info.offset
   );
-  if (ptr == MAP_FAILED) {
-    return std::unexpected(std::format(
-      "map_device_bar0 - mmap failed; {}", std::strerror(errno)
-    ));
+  if (!mapping) {
+    return std::unexpected(failure{"mmap BAR0", mapping.error()});
   }
 
-  return unique_mmap(ptr, vfio_region_info.size);
+  return std::move(*mapping);
 }
 
 int main() {
@@ -154,15 +131,15 @@ int main() {
   if (vfio_container_result.has_value()) {
     std::println("vfio container!");
   } else {
-    std::println(stderr, "failed to get vfio container; {}", vfio_container_result.error());
+    std::println(stderr, "{}", message(vfio_container_result.error()));
     std::exit(1);
   }
-  
+
   auto vfio_group_result = get_vfio_group(VFIO_GROUP);
   if (vfio_group_result.has_value()) {
     std::println("vfio group!");
   } else {
-    std::println(stderr, "failed to get vfio group; {}", vfio_group_result.error());
+    std::println(stderr, "{}", message(vfio_group_result.error()));
     std::exit(1);
   }
 
@@ -173,7 +150,7 @@ int main() {
   if (set_vfio_group_container_result.has_value()) {
     std::println("vfio set group container!");
   } else {
-    std::println(stderr, "failed to set vfio group container; {}", set_vfio_group_container_result.error());
+    std::println(stderr, "{}", message(set_vfio_group_container_result.error()));
     std::exit(1);
   }
 
@@ -181,7 +158,7 @@ int main() {
   if (select_iommu_model_result.has_value()) {
     std::println("vfio selected model!");
   } else {
-    std::println(stderr, "failed to select vfio model; {}", select_iommu_model_result.error());
+    std::println(stderr, "{}", message(select_iommu_model_result.error()));
     std::exit(1);
   }
 
@@ -189,22 +166,22 @@ int main() {
   if (device_fd_result.has_value()) {
     std::println("vfio device fd!");
   } else {
-    std::println(stderr, "failed to get device fd; {}", device_fd_result.error());
+    std::println(stderr, "{}", message(device_fd_result.error()));
     std::exit(1);
   }
 
   auto device_fd = std::move(device_fd_result.value());
-  
+
   auto device_bar0_map_result = map_device_bar0(device_fd);
   if (device_bar0_map_result.has_value()) {
     std::println("vfio device bar0 mapped!");
   } else {
-    std::println(stderr, "failed to map device bar0; {}", device_bar0_map_result.error());
+    std::println(stderr, "{}", message(device_bar0_map_result.error()));
     std::exit(1);
   }
 
   auto ctrl_regs = controller_registers(std::move(device_bar0_map_result.value()));
-  
+
   // We're talking to the device!
   auto cap = ctrl_regs.cap();
   auto vs = ctrl_regs.vs();

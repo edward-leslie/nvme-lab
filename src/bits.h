@@ -4,8 +4,7 @@
 
 namespace nvmelab {
 
-// Note: [lo, hi] are inclusive, and the arguments are listed hi then lo to match the
-// NVMe Base Specification.
+// Per the NVMe base specification, the ranges are inclusive and listed high to low.
 
 template <std::unsigned_integral T>
 constexpr auto bits(T value, unsigned hi, unsigned lo) -> T {
