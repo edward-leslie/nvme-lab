@@ -1,66 +1,12 @@
 #pragma once
 
-#include "bits.h"
+#include "controller_properties.h"
 #include "unique_mmap.h"
 
-#include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <utility>
 
 namespace nvmelab {
-
-// NVMe Base Specification - 3.1.4 (Controller Properties)
-
-struct controller_capabilities {
-  uint64_t raw;
-
-  // MQES [15:00] — Maximum Queue Entries Supported - 0-based
-  auto mqes() const -> uint32_t { return bits(raw, 15, 0); }
-  auto maximum_queue_entries() const -> uint32_t { return mqes() + 1; }
-
-  // CQR [16] — Contiguous Queues Required
-  auto cqr() const -> bool { return bits(raw, 16, 16); }
-  auto contiguous_queues_required() const -> bool { return cqr(); }
-
-  // TO [31:24] — Timeout - 500 ms units
-  auto to() const -> uint32_t { return bits(raw, 31, 24); }
-  auto timeout() const -> std::chrono::milliseconds { return std::chrono::milliseconds{to() * 500}; }
-
-  // DSTRD [35:32] — Doorbell Stride - 2^(2 + DSTRD) bytes
-  auto dstrd() const -> uint32_t { return bits(raw, 35, 32); }
-  auto doorbell_stride() const -> std::size_t { return std::size_t{1} << (2 + dstrd()); }
-
-  // CSS [44:37] — Command Sets Supported
-  auto css() const -> uint32_t { return bits(raw, 44, 37); }
-  auto supports_nvm_command_set() const -> bool { return bits(css(), 0, 0); }
-  auto supports_io_command_set() const -> bool { return bits(css(), 6, 6); }
-  auto supports_no_io_command_set() const -> bool { return bits(css(), 7, 7); }
-
-  // MPSMIN [51:48] — Minimum Host Memory Page Size - 2^(12 + MPSMIN) bytes
-  auto mpsmin() const -> uint32_t { return bits(raw, 51, 48); }
-  auto minimum_memory_page_size() const -> std::size_t { return std::size_t{1} << (12 + mpsmin()); }
-
-  // MPSMAX [55:52] — Maximum Host Memory Page Size - 2^(12 + MPSMAX) bytes
-  auto mpsmax() const -> uint32_t { return bits(raw, 55, 52); }
-  auto maximum_memory_page_size() const -> std::size_t { return std::size_t{1} << (12 + mpsmax()); }
-};
-
-struct controller_version {
-  uint32_t raw;
-
-  // MJR [31:16] — Major Version Number
-  auto mjr() const -> uint32_t { return bits(raw, 31, 16); }
-  auto major_version() const -> uint32_t { return mjr(); }
-
-  // MNR [15:08] — Minor Version Number
-  auto mnr() const -> uint32_t { return bits(raw, 15, 8); }
-  auto minor_version() const -> uint32_t { return mnr(); }
-
-  // TER [07:00] — Tertiary Version Number
-  auto ter() const -> uint32_t { return bits(raw, 7, 0); }
-  auto tertiary_version() const -> uint32_t { return ter(); }
-};
 
 class controller_registers {
 public:
@@ -73,6 +19,11 @@ public:
 
   auto cap() const -> controller_capabilities { return { read64(0x00) }; }
   auto vs() const -> controller_version { return { read32(0x08) }; }
+  auto cc() const -> controller_configuration { return { read32(0x14) }; }
+  auto csts() const -> controller_status { return { read32(0x1c) }; }
+  auto aqa() const -> admin_queue_attributes { return { read32(0x24) }; }
+  auto asq() const -> admin_submission_queue_base { return { read64(0x28) }; }
+  auto acq() const -> admin_completion_queue_base { return { read64(0x30) }; }
 
 private: // Accessors
   auto base() const -> volatile uint8_t* { return static_cast<volatile uint8_t*>(region_.get()); }
