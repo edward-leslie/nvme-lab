@@ -10,8 +10,9 @@
 
 namespace nvmelab {
 
-// NVMe Base Specification - 3.1.4 (Controller Properties)
+// §3.1.4 - Controller Properties
 
+// CAP — Controller Capabilities
 struct controller_capabilities {
   uint64_t raw;
 
@@ -46,6 +47,7 @@ struct controller_capabilities {
   auto maximum_memory_page_size() const -> std::size_t { return std::size_t{1} << (12 + mpsmax()); }
 };
 
+// VS — Version
 struct controller_version {
   uint32_t raw;
 
@@ -62,6 +64,7 @@ struct controller_version {
   auto tertiary_version() const -> uint32_t { return ter(); }
 };
 
+// CC — Controller Configuration
 struct controller_configuration {
   uint32_t raw;
 
@@ -89,6 +92,7 @@ struct controller_configuration {
   auto set_io_completion_queue_entry_size(std::size_t bytes) -> controller_configuration&;
 };
 
+// CSTS — Controller Status
 struct controller_status {
   uint32_t raw;
 
@@ -101,6 +105,7 @@ struct controller_status {
   auto controller_fatal_status() const -> bool { return cfs(); }
 };
 
+// AQA — Admin Queue Attributes
 struct admin_queue_attributes {
   uint32_t raw;
 
@@ -115,6 +120,7 @@ struct admin_queue_attributes {
   auto set_admin_completion_queue_size(uint32_t entries) -> admin_queue_attributes&;
 };
 
+// ASQ — Admin Submission Queue Base Address
 struct admin_submission_queue_base {
   uint64_t raw;
 
@@ -124,6 +130,7 @@ struct admin_submission_queue_base {
   auto set_address(iova_t iova) -> admin_submission_queue_base&;
 };
 
+// ACQ — Admin Completion Queue Base Address
 struct admin_completion_queue_base {
   uint64_t raw;
 

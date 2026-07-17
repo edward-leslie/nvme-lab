@@ -1,4 +1,4 @@
-#include "controller_registers.h"
+#include "controller_register_file.h"
 #include "dma_buffer.h"
 #include "iova.h"
 #include "syscall_error.h"
@@ -6,6 +6,7 @@
 #include "unique_mmap.h"
 
 #include <cerrno>
+#include <chrono>
 #include <expected>
 #include <format>
 #include <print>
@@ -14,6 +15,7 @@
 #include <linux/vfio.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace nvmelab;
@@ -183,11 +185,11 @@ int main() {
     std::exit(1);
   }
 
-  auto ctrl_regs = controller_registers(std::move(device_bar0_map_result.value()));
+  auto controller_registers = controller_register_file(std::move(device_bar0_map_result.value()));
 
   // We're talking to the device!
-  auto cap = ctrl_regs.cap();
-  auto vs = ctrl_regs.vs();
+  auto cap = controller_registers.cap();
+  auto vs = controller_registers.vs();
 
   std::println();
   std::println("cap={:#x} vs={:#x}", cap.raw, vs.raw);
@@ -215,6 +217,41 @@ int main() {
     cap.minimum_memory_page_size(), cap.maximum_memory_page_size()
   );
   std::println();
+
+  // §3.5.1 — Memory-based Controller Initialization (PCIe)
+
+  // Disable the controller. We need to do this to configure it.
+  {
+    // If the controller is enabled, disable it.
+    auto cc = controller_registers.cc();
+    if (cc.enabled()) {
+      cc.set_enabled(false);
+      controller_registers.write_cc(cc);
+    }
+  }
+
+  // Wait for the controller to disable.
+  auto controller_disable_timeout =
+    std::chrono::steady_clock::now() + std::max(cap.timeout(), std::chrono::milliseconds(500));
+  for (;;) {
+    auto csts = controller_registers.csts();
+    if (csts.controller_fatal_status()) {
+      std::println(stderr, "{}", "controller failed");
+      std::exit(1);
+    }
+
+    if (!csts.ready()) {
+      break;
+    }
+  
+    auto now = std::chrono::steady_clock::now();
+    if (now > controller_disable_timeout) {
+      std::println(stderr, "{}", "timed out waiting for controller to disable");
+      std::exit(1);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
 
   auto iova_alloc = iova_allocator{};
   auto admin_queue_dma_buffer_result = make_dma_buffer(
